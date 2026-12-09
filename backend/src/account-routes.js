@@ -81,13 +81,16 @@ export function createCollaborationRouter({ Workspace, Membership, Invitation, A
       const invitation = await Invitation.findOne({
         tokenHash,
         expiresAt: { $gt: new Date() }
-      }).populate("workspace", "name").lean();
+      }).populate("workspace", "name").populate("invitedBy", "name").lean();
       if (!invitation) return response.status(404).json({ error: "This invitation is invalid or has expired" });
       response.json({
         invitation: {
           email: invitation.email,
           role: invitation.role,
-          workspace: { id: invitation.workspace._id, name: invitation.workspace.name }
+          workspace: { id: invitation.workspace._id, name: invitation.workspace.name },
+          // Only the inviter's name is exposed; this route needs no sign-in.
+          note: invitation.note ?? "",
+          inviterName: invitation.invitedBy?.name ?? ""
         }
       });
     } catch (error) { next(error); }
@@ -185,6 +188,9 @@ export function createCollaborationRouter({ Workspace, Membership, Invitation, A
       if (!mailer) return response.status(503).json({ error: "Email delivery is not configured" });
       const email = typeof request.body.email === "string" ? request.body.email.trim().toLowerCase() : "";
       if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return response.status(400).json({ error: "A valid email address is required" });
+      if (request.body.note !== undefined && typeof request.body.note !== "string") return response.status(400).json({ error: "A note must be text" });
+      const note = (request.body.note ?? "").trim();
+      if (note.length > MAX_INVITATION_NOTE_LENGTH) return response.status(400).json({ error: `A note must be at most ${MAX_INVITATION_NOTE_LENGTH} characters` });
       const existingUser = await User.findOne({ email }).select("_id").lean();
       if (existingUser && await Membership.exists({ user: existingUser._id, workspace: request.workspaceId })) {
         return response.status(409).json({ error: "This person is already a workspace member" });
@@ -193,16 +199,16 @@ export function createCollaborationRouter({ Workspace, Membership, Invitation, A
         return response.status(409).json({ error: "An invitation has already been sent to this email" });
       }
       const rawToken = crypto.randomBytes(32).toString("hex");
-      const invitation = await Invitation.create({ workspace: request.workspaceId, email, role: request.body.role === "admin" ? "admin" : "member", tokenHash: crypto.createHash("sha256").update(rawToken).digest("hex"), expiresAt: new Date(Date.now() + 7 * 86400000) });
+      const invitation = await Invitation.create({ workspace: request.workspaceId, email, role: request.body.role === "admin" ? "admin" : "member", tokenHash: crypto.createHash("sha256").update(rawToken).digest("hex"), expiresAt: new Date(Date.now() + 7 * 86400000), note, invitedBy: request.user._id });
       const workspace = await Workspace.findById(request.workspaceId).select("name").lean();
       try {
-        await mailer.sendInvitation({ recipient: invitation.email, workspaceName: workspace.name, token: rawToken });
+        await mailer.sendInvitation({ recipient: invitation.email, workspaceName: workspace.name, token: rawToken, note, inviterName: request.user.name });
       } catch (error) {
         await Invitation.deleteOne({ _id: invitation._id });
         response.status(502).json({ error: "Unable to deliver the invitation email" });
         return;
       }
-      await Activity.create({ workspace: request.workspaceId, user: request.user._id, action: `invited ${invitation.email}`, entityType: "invitation", entityId: invitation._id });
+      await Activity.create({ workspace: request.workspaceId, user: request.user._id, action: `invited ${invitation.email}`, entityType: "invitation", entityId: invitation._id, metadata: { hasNote: Boolean(note) } });
       response.status(201).json({ invitationId: invitation._id, email: invitation.email });
     } catch (error) { next(error); }
   });
@@ -215,6 +221,7 @@ const MAX_WORKSPACE_NAME_LENGTH = 120;
 // Mirror the maxlength limits in collaboration-models.js so oversized input is a 400, not a 500.
 const MAX_NOTE_LENGTH = 5000;
 const MAX_COMMENT_LENGTH = 2000;
+const MAX_INVITATION_NOTE_LENGTH = 500;
 const OBJECT_ID_PATTERN = /^[a-f\d]{24}$/i;
 
 // Register stores emails trimmed and lower-cased, so sign-in must apply the

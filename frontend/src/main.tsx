@@ -172,6 +172,7 @@ function App() {
   const [showInvite, setShowInvite] = useState(false);
   const [inviteEmail, setInviteEmail] = useState("");
   const [inviteRole, setInviteRole] = useState<"member" | "admin">("member");
+  const [inviteNote, setInviteNote] = useState("");
   const [inviteStatus, setInviteStatus] = useState("");
   const [teamNote, setTeamNote] = useState("");
   const [teamNoteStatus, setTeamNoteStatus] = useState("");
@@ -434,7 +435,7 @@ function App() {
     const response = await apiFetch("/api/collaboration/invitations", {
       method: "POST",
       headers: { ...apiHeaders, "content-type": "application/json" },
-      body: JSON.stringify({ email: inviteEmail, role: inviteRole })
+      body: JSON.stringify({ email: inviteEmail, role: inviteRole, note: inviteNote })
     });
     const data = await response.json() as { error?: string; email?: string };
     if (!response.ok) {
@@ -443,6 +444,7 @@ function App() {
     }
     setInviteStatus(`Invite sent to ${data.email ?? inviteEmail}.`);
     setInviteEmail("");
+    setInviteNote("");
   }
 
   async function addTeamNote(event: FormEvent<HTMLFormElement>) {
@@ -704,6 +706,8 @@ function App() {
             <div className="modal-heading"><h2 id="invite-title">Invite a teammate</h2><button type="button" onClick={() => setShowInvite(false)} aria-label="Close invite dialog">×</button></div>
             <label>Email address<input type="email" value={inviteEmail} onChange={(event) => setInviteEmail(event.target.value)} required placeholder="teammate@example.com" /></label>
             <label>Role<select value={inviteRole} onChange={(event) => setInviteRole(event.target.value as "member" | "admin")}><option value="member">Member</option><option value="admin">Admin</option></select></label>
+            <label>Personal note (optional)<textarea value={inviteNote} onChange={(event) => setInviteNote(event.target.value)} maxLength={500} rows={3} placeholder="Add a short welcome message" aria-describedby="invite-note-count" /></label>
+            <p className="field-counter" id="invite-note-count">{inviteNote.length}/500</p>
             {inviteStatus && <p className="form-status" role="status">{inviteStatus}</p>}
             <button className="primary-button" type="submit" disabled={!inviteEmail.trim()}>Send invitation</button>
           </form>
@@ -747,14 +751,18 @@ function InvitePage() {
   const [status, setStatus] = useState("Loading invitation...");
   const [workspaceName, setWorkspaceName] = useState("");
   const [inviteEmail, setInviteEmail] = useState("");
+  const [inviteNote, setInviteNote] = useState("");
+  const [inviterName, setInviterName] = useState("");
 
   useEffect(() => {
     apiFetch(`/api/collaboration/invitations/${token}`)
       .then(async (response) => {
-        const data = await response.json() as { invitation?: { email: string; workspace: { name: string } }; error?: string };
+        const data = await response.json() as { invitation?: { email: string; workspace: { name: string }; note?: string; inviterName?: string }; error?: string };
         if (!response.ok) throw new Error(data.error ?? "This invitation is invalid");
         setWorkspaceName(data.invitation?.workspace.name ?? "Relay workspace");
         setInviteEmail(data.invitation?.email ?? "");
+        setInviteNote(data.invitation?.note ?? "");
+        setInviterName(data.invitation?.inviterName || "A teammate");
         setStatus("You have been invited.");
       })
       .catch((error: unknown) => setStatus(error instanceof Error ? error.message : "This invitation is invalid"));
@@ -787,6 +795,13 @@ function InvitePage() {
       <section className="auth-card" aria-live="polite">
         <div className="brand"><span className="brand-mark" aria-hidden="true">R</span><span>relay</span></div>
         <h1>{workspaceName ? `Join ${workspaceName}.` : "Workspace invitation"}</h1>
+        {/* Rendered as plain text: React escapes it, so a note can never inject markup. */}
+        {inviteNote && (
+          <figure className="invite-note">
+            <figcaption>{inviterName} says:</figcaption>
+            <blockquote>{inviteNote}</blockquote>
+          </figure>
+        )}
         <p>{status}</p>
         {inviteEmail && <p>{inviteEmail}</p>}
         {workspaceName && <button className="primary-button" type="button" onClick={acceptInvitation}>Accept invitation</button>}
