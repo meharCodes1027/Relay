@@ -8,6 +8,8 @@ import { User, Workspace, Membership, Invitation, Activity, Note, Comment } from
 import { requireAuth, requireWorkspace } from "./auth.js";
 import { createAccountRouter, createCollaborationRouter } from "./account-routes.js";
 import { createInsightsRouter } from "./insights-routes.js";
+import { createAssistantRouter } from "./assistant-routes.js";
+import { createAssistant } from "./assistant.js";
 import { createMailer } from "./mailer.js";
 import { escapeRegex } from "./validation.js";
 
@@ -41,6 +43,8 @@ async function createRuntimeApp() {
 
   const authMiddleware = requireAuth({ User, Membership });
   const mailer = createMailer();
+  // null when LLM_API_KEY is empty: the route then answers 503 "not configured".
+  const assistant = createAssistant();
   const scopedAuth = (request, response, next) => authMiddleware(request, response, (error) => {
     if (error) return next(error);
     return requireWorkspace(request, response, next);
@@ -51,6 +55,7 @@ async function createRuntimeApp() {
     Workspace, Membership, Invitation, Activity, Note, Comment, User, requireAuthMiddleware: scopedAuth, authOnlyMiddleware: authMiddleware, mailer
   }));
   app.use("/api/insights", createInsightsRouter({ Task, Activity, requireAuthMiddleware: scopedAuth }));
+  app.use("/api/assistant", createAssistantRouter({ Task, assistant, requireAuthMiddleware: scopedAuth }));
   await connectDatabase(process.env.MONGODB_URI);
   return app;
 }
