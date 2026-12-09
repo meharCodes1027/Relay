@@ -169,6 +169,11 @@ GET    /api/collaboration/invitations/:token
 POST   /api/collaboration/invitations/:token/accept
 ```
 
+`POST /api/collaboration/invitations` (owner or admin) takes `{ email, role, note? }`.
+`note` is an optional personal message of up to 500 characters. It appears with
+the inviter's name in the invitation email and on the `/invite/:token` page, which
+`GET /api/collaboration/invitations/:token` serves as `note` and `inviterName`.
+
 Protected requests use:
 
 ```text
