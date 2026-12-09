@@ -1956,3 +1956,194 @@ a:hover {
     background: rgba(36, 53, 45, 0.18);
     color: inherit;
 }
+
+/* Workspace assistant ------------------------------------------------------ */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.assistant-toggle {
+  position: fixed;
+  z-index: 2;
+  right: 24px;
+  bottom: 24px;
+  display: grid;
+  width: 52px;
+  height: 52px;
+  place-items: center;
+  border-radius: 50%;
+  background: var(--color-forest);
+  color: var(--color-chalk);
+  font-size: 22px;
+  box-shadow: 0 12px 30px rgb(36 53 45 / 24%);
+  transition: background 150ms ease, transform 150ms ease;
+}
+
+.assistant-toggle:hover {
+  background: var(--color-forest-soft);
+  transform: translateY(-1px);
+}
+
+.assistant-panel {
+  position: fixed;
+  z-index: 2;
+  right: 24px;
+  bottom: 88px;
+  display: flex;
+  width: 360px;
+  max-height: min(560px, calc(100vh - 112px));
+  flex-direction: column;
+  border: 1px solid var(--color-border);
+  border-radius: 12px;
+  background: var(--color-surface);
+  box-shadow: 0 20px 60px rgb(36 53 45 / 18%);
+}
+
+.assistant-header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.assistant-header h2 {
+  margin: 0;
+  font-family: Georgia, "Times New Roman", serif;
+  font-size: 20px;
+  font-weight: 400;
+}
+
+.assistant-header button {
+  background: transparent;
+  color: var(--color-text-muted);
+  font-size: 24px;
+  line-height: 1;
+}
+
+.assistant-messages {
+  display: flex;
+  min-height: 160px;
+  flex: 1;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px 18px;
+  overflow-y: auto;
+}
+
+.assistant-empty p {
+  margin: 0 0 12px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+}
+
+.assistant-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.assistant-starters button {
+  padding: 7px 11px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 999px;
+  background: var(--color-surface-muted);
+  color: var(--color-text-primary);
+  font-size: 12px;
+}
+
+.assistant-starters button:hover {
+  background: var(--color-sage-tint);
+}
+
+.assistant-message {
+  max-width: 88%;
+  padding: 9px 12px;
+  border-radius: 10px;
+  font-size: 13px;
+  line-height: 1.5;
+  /* Replies are plain text; pre-wrap keeps their line breaks. */
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.assistant-message--user {
+  align-self: flex-end;
+  background: var(--color-sage);
+  color: white;
+}
+
+.assistant-message--assistant {
+  align-self: flex-start;
+  background: var(--color-surface-muted);
+  color: var(--color-text-primary);
+}
+
+.assistant-message small {
+  display: block;
+  margin-top: 6px;
+  color: var(--color-text-muted);
+  font-size: 11px;
+}
+
+.assistant-thinking {
+  color: var(--color-text-secondary);
+  font-style: italic;
+}
+
+.assistant-error {
+  margin: 0;
+  padding: 0 18px 8px;
+}
+
+.assistant-form {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  padding: 12px 18px 16px;
+  border-top: 1px solid var(--color-border);
+}
+
+.assistant-form textarea {
+  flex: 1;
+  min-height: 40px;
+  max-height: 120px;
+  padding: 9px 10px;
+  border: 1px solid var(--color-border-strong);
+  border-radius: 7px;
+  font: inherit;
+  font-size: 13px;
+  resize: vertical;
+}
+
+.assistant-form textarea:focus-visible {
+  outline: 3px solid rgb(82 122 100 / 25%);
+  outline-offset: 1px;
+  border-color: var(--color-sage);
+}
+
+.assistant-form .primary-button:disabled {
+  opacity: 0.55;
+  transform: none;
+}
+
+@media (max-width: 500px) {
+  .assistant-toggle {
+    right: 16px;
+    bottom: 16px;
+  }
+
+  .assistant-panel {
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-height: 85vh;
+    border-radius: 12px 12px 0 0;
+  }
+}
