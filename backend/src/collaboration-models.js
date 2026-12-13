@@ -14,7 +14,7 @@ const userSchema = new mongoose.Schema(
   { timestamps: true }
 );
 const invitationSchema = new mongoose.Schema(
-  { workspace: { type: mongoose.Types.ObjectId, ref: "Workspace", required: true }, email: { type: String, required: true, lowercase: true, trim: true }, role: { type: String, enum: ["admin", "member"], default: "member" }, tokenHash: { type: String, required: true }, expiresAt: { type: Date, required: true } },
+  { workspace: { type: mongoose.Types.ObjectId, ref: "Workspace", required: true }, email: { type: String, required: true, lowercase: true, trim: true }, role: { type: String, enum: ["admin", "member"], default: "member" }, tokenHash: { type: String, required: true }, expiresAt: { type: Date, required: true }, note: { type: String, default: "", maxlength: 500 }, invitedBy: { type: mongoose.Types.ObjectId, ref: "User" } },
   { timestamps: true }
 );
 const activitySchema = new mongoose.Schema(
