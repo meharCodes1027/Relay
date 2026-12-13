@@ -1,4 +1,4 @@
-import { FormEvent, StrictMode, useEffect, useMemo, useState } from "react";
+import { FormEvent, KeyboardEvent as ReactKeyboardEvent, StrictMode, useEffect, useMemo, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import "./styles.css";
 
@@ -737,7 +737,151 @@ function App() {
           </form>
         </div>
       )}
+      {/* key: switching workspace starts a fresh conversation */}
+      <AssistantPanel key={workspaceId} apiHeaders={apiHeaders} />
     </div>
+  );
+}
+
+type ChatMessage = { role: "user" | "assistant"; content: string; truncated?: boolean };
+
+const ASSISTANT_STARTERS = ["What's blocked?", "What's overdue?", "What should I focus on today?"];
+const ASSISTANT_HISTORY_LIMIT = 10;
+const ASSISTANT_MESSAGE_LIMIT = 1000;
+
+function AssistantPanel({ apiHeaders }: { apiHeaders: Record<string, string> }) {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState<ChatMessage[]>([]);
+  const [input, setInput] = useState("");
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState("");
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const toggleRef = useRef<HTMLButtonElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (open) inputRef.current?.focus();
+  }, [open]);
+
+  useEffect(() => {
+    listRef.current?.scrollTo({ top: listRef.current.scrollHeight });
+  }, [messages, loading]);
+
+  function close() {
+    setOpen(false);
+    toggleRef.current?.focus();
+  }
+
+  async function send(text: string) {
+    const content = text.trim();
+    if (!content || loading) return;
+    const conversation: ChatMessage[] = [...messages, { role: "user", content }];
+    setMessages(conversation);
+    setInput("");
+    setError("");
+    setLoading(true);
+    try {
+      // The server accepts at most 10 messages of 1000 chars. Assistant replies
+      // can be longer, so they are cut before being sent back as history.
+      const history = conversation.slice(-ASSISTANT_HISTORY_LIMIT).map((message) => ({
+        role: message.role,
+        content: message.content.slice(0, ASSISTANT_MESSAGE_LIMIT)
+      }));
+      const response = await apiFetch("/api/assistant/chat", {
+        method: "POST",
+        headers: { ...apiHeaders, "content-type": "application/json" },
+        body: JSON.stringify({ messages: history })
+      });
+      const data = await readJsonResponse<{ reply?: string; truncated?: boolean; error?: string }>(response);
+      if (!response.ok || typeof data.reply !== "string") {
+        throw new Error(data.error ?? "The assistant could not answer. Try again.");
+      }
+      setMessages([...conversation, { role: "assistant", content: data.reply, truncated: data.truncated }]);
+    } catch (caught) {
+      // Put the question back so the user can retry without retyping it.
+      setMessages(messages);
+      setInput(content);
+      setError(caught instanceof Error ? caught.message : "The assistant could not answer. Try again.");
+    } finally {
+      setLoading(false);
+      inputRef.current?.focus();
+    }
+  }
+
+  function handleKeyDown(event: ReactKeyboardEvent<HTMLTextAreaElement>) {
+    if (event.key === "Enter" && !event.shiftKey && !event.nativeEvent.isComposing) {
+      event.preventDefault();
+      void send(input);
+    }
+  }
+
+  return (
+    <>
+      <button
+        ref={toggleRef}
+        type="button"
+        className="assistant-toggle"
+        aria-label={open ? "Close workspace assistant" : "Open workspace assistant"}
+        aria-expanded={open}
+        aria-controls="assistant-panel"
+        onClick={() => (open ? close() : setOpen(true))}
+      >
+        <span aria-hidden="true">{open ? "×" : "✦"}</span>
+      </button>
+      {open && (
+        <section
+          id="assistant-panel"
+          className="assistant-panel"
+          role="dialog"
+          aria-labelledby="assistant-title"
+          onKeyDown={(event) => { if (event.key === "Escape") close(); }}
+        >
+          <header className="assistant-header">
+            <div>
+              <p className="modal-kicker">Read-only</p>
+              <h2 id="assistant-title">Workspace assistant</h2>
+            </div>
+            <button type="button" onClick={close} aria-label="Close workspace assistant">×</button>
+          </header>
+          <div className="assistant-messages" ref={listRef} aria-live="polite">
+            {messages.length === 0 && (
+              <div className="assistant-empty">
+                <p>Ask about the tasks in this workspace.</p>
+                <div className="assistant-starters">
+                  {ASSISTANT_STARTERS.map((starter) => (
+                    <button key={starter} type="button" onClick={() => void send(starter)} disabled={loading}>{starter}</button>
+                  ))}
+                </div>
+              </div>
+            )}
+            {messages.map((message, index) => (
+              // Plain text only: replies quote user-written task titles, so
+              // rendering them as HTML would be an XSS hole.
+              <div key={index} className={`assistant-message assistant-message--${message.role}`}>
+                {message.content}
+                {message.truncated && <small>Based on the top tasks only; the workspace has more.</small>}
+              </div>
+            ))}
+            {loading && <div className="assistant-message assistant-message--assistant assistant-thinking">Thinking…</div>}
+          </div>
+          {error && <p className="error-message assistant-error" role="alert">{error}</p>}
+          <form className="assistant-form" onSubmit={(event) => { event.preventDefault(); void send(input); }}>
+            <label className="sr-only" htmlFor="assistant-input">Ask the workspace assistant</label>
+            <textarea
+              id="assistant-input"
+              ref={inputRef}
+              value={input}
+              onChange={(event) => setInput(event.target.value)}
+              onKeyDown={handleKeyDown}
+              maxLength={ASSISTANT_MESSAGE_LIMIT}
+              rows={2}
+              placeholder="Ask about this workspace…"
+            />
+            <button className="primary-button" type="submit" disabled={loading || !input.trim()}>Send</button>
+          </form>
+        </section>
+      )}
+    </>
   );
 }
 

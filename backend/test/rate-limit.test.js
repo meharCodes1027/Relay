@@ -24,6 +24,25 @@ test("rate limiter blocks a client after maxAttempts within the window", () => {
   assert.ok(call(limiter, "1.1.1.1").nextCalled, "allowed again once the window has passed");
 });
 
+test("rate limiter can key clients by a custom keyGenerator instead of IP", () => {
+  const limiter = createRateLimiter({
+    windowMs: 1000,
+    maxAttempts: 1,
+    now: () => 0,
+    keyGenerator: (request) => String(request.user._id)
+  });
+  const respond = () => ({ status() { return this; }, json() {} });
+  const callAs = (userId, ip) => {
+    let nextCalled = false;
+    limiter({ ip, user: { _id: userId } }, respond(), () => { nextCalled = true; });
+    return nextCalled;
+  };
+
+  assert.ok(callAs("user-a", "10.0.0.1"));
+  assert.ok(callAs("user-b", "10.0.0.1"), "a second user on the same IP has their own budget");
+  assert.equal(callAs("user-a", "10.0.0.2"), false, "changing IP does not reset a user's budget");
+});
+
 test("rate limiter forgets clients that have gone idle", () => {
   let clock = 0;
   const limiter = createRateLimiter({ windowMs: 1000, maxAttempts: 5, now: () => clock });

@@ -4,7 +4,17 @@
 // Expired entries are swept at most once per window, so clients that stop
 // sending requests are eventually forgotten. Without the sweep, every IP that
 // ever hit the limited routes would stay in memory for the life of the process.
-export function createRateLimiter({ windowMs = 60_000, maxAttempts = 10, now = Date.now, message = "Too many requests" } = {}) {
+//
+// keyGenerator decides who counts as "one client". The default (request.ip)
+// fits routes used before sign-in; authenticated routes can key by user id so
+// that users behind one shared IP don't use up each other's budget.
+export function createRateLimiter({
+  windowMs = 60_000,
+  maxAttempts = 10,
+  now = Date.now,
+  message = "Too many requests",
+  keyGenerator = (request) => request.ip
+} = {}) {
   const attemptsByClient = new Map();
   let lastSweep = now();
 
@@ -19,7 +29,7 @@ export function createRateLimiter({ windowMs = 60_000, maxAttempts = 10, now = D
     const current = now();
     if (current - lastSweep >= windowMs) sweepExpired(current);
 
-    const client = request.ip;
+    const client = keyGenerator(request);
     const attempts = (attemptsByClient.get(client) ?? []).filter((timestamp) => current - timestamp < windowMs);
     if (attempts.length >= maxAttempts) {
       attemptsByClient.set(client, attempts);

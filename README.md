@@ -21,6 +21,8 @@ data, and operational insights.
 - Workspace insights and recent activity
 - Collaboration API foundations for notes, comments, invitations, and activity
 - SMTP-powered workspace invitations with secure, expiring acceptance links
+- Read-only workspace assistant that answers questions about the current
+  workspace's tasks (optional; needs an LLM API key)
 - Health and database-readiness endpoints
 - Responsive, keyboard-friendly interface
 
@@ -43,6 +45,8 @@ relay/
 │   ├── src/task-routes.js    Task CRUD and validation
 │   ├── src/mailer.js         Nodemailer invitation delivery
 │   ├── src/momentum.js       Deterministic focus-signal rules
+│   ├── src/assistant.js      LLM prompt building and provider client
+│   ├── src/assistant-routes.js  Workspace assistant chat endpoint
 │   └── test/                 Node test runner coverage
 ├── api/index.mjs             Vercel serverless API entry point
 ├── vercel.json               Single-project Vercel routing
@@ -98,6 +102,9 @@ SMTP_USER=your-smtp-username
 SMTP_PASSWORD=your-smtp-password
 MAIL_FROM=Relay <no-reply@example.com>
 APP_URL=http://localhost:5174
+LLM_API_KEY=
+LLM_BASE_URL=https://api.groq.com/openai/v1
+LLM_MODEL=llama-3.3-70b-versatile
 ```
 
 | Variable | Purpose |
@@ -114,6 +121,9 @@ APP_URL=http://localhost:5174
 | `SMTP_PASSWORD` | SMTP account password or app password |
 | `MAIL_FROM` | Verified sender name and address |
 | `APP_URL` | Public frontend URL used in invitation links |
+| `LLM_API_KEY` | API key for the workspace assistant's LLM provider; leave empty to turn the assistant off |
+| `LLM_BASE_URL` | OpenAI-compatible API base URL (default `https://api.groq.com/openai/v1`) |
+| `LLM_MODEL` | Model name at that provider (default `llama-3.3-70b-versatile`) |
 
 Start the application:
 
@@ -167,6 +177,7 @@ POST   /api/collaboration/tasks/:taskId/comments
 POST   /api/collaboration/invitations
 GET    /api/collaboration/invitations/:token
 POST   /api/collaboration/invitations/:token/accept
+POST   /api/assistant/chat
 ```
 
 Protected requests use:
@@ -175,6 +186,49 @@ Protected requests use:
 Authorization: Bearer <token>
 x-workspace-id: <workspace-id>
 ```
+
+## Workspace assistant
+
+A floating chat button at the bottom-right of `/app` opens an assistant that
+answers questions such as "What's blocked?", "What's overdue?" or "What should I
+focus on today?" about the **current workspace**.
+
+**What it can see.** Only the current workspace's tasks (title, status,
+priority, due date, next action, blocked reason) and their focus signals from
+`momentum.js`. It never sees notes, comments, activity, member emails or other
+workspaces. To fit free-tier limits the server sends at most 40 non-done tasks
+(focus tasks first, long fields cut to 120 characters) plus totals, so counts
+stay correct even when the list is shortened.
+
+**It is read-only.** It can only answer. It cannot create, edit or delete
+anything, and it tells users where to make changes in the UI instead.
+
+**Configuration.** The assistant uses any OpenAI-compatible Chat Completions
+API over plain `fetch`, so switching provider only means changing environment
+variables. It is off (the endpoint answers `503`) while `LLM_API_KEY` is empty.
+The key stays on the server and is never sent to the browser.
+
+| Provider | `LLM_BASE_URL` | Example `LLM_MODEL` |
+| --- | --- | --- |
+| Groq (default) | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` |
+| OpenRouter | `https://openrouter.ai/api/v1` | `meta-llama/llama-3.3-70b-instruct:free` |
+| Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash` |
+| Cerebras | `https://api.cerebras.ai/v1` | `llama-3.3-70b` |
+
+Model names change often; check each provider's model list. Other Groq
+production models at the time of writing: `openai/gpt-oss-20b`,
+`openai/gpt-oss-120b` and `llama-3.1-8b-instant`. The `gpt-oss` models are
+reasoning models, and their reasoning may use part of the 512-token reply
+budget.
+
+**Free-tier caveat.** Groq's free plan allows roughly 30 requests/minute,
+1,000 requests/day and about 8K tokens/minute **per organization**, shared by
+every Relay user (limits differ per model; see
+https://console.groq.com/settings/limits). Relay therefore limits each user to
+10 questions per minute, keeps the prompt small (≤ 40 tasks, last 10 messages
+of ≤ 1,000 characters each) and turns a provider `429` into "The assistant is
+busy. Try again in N seconds." A free tier is fine for a demo; production use
+needs a paid plan.
 
 ## Deployment on Vercel
 
@@ -197,6 +251,9 @@ routes `/api/*` to the Express serverless function in `api/index.mjs`.
    SMTP_PASSWORD=your SMTP password or app password
    MAIL_FROM=Relay <verified-sender@example.com>
    APP_URL=https://your-project.vercel.app
+   LLM_API_KEY=your LLM provider key (optional; enables the assistant)
+   LLM_BASE_URL=https://api.groq.com/openai/v1
+   LLM_MODEL=llama-3.3-70b-versatile
    ```
 
 5. Leave `VITE_API_URL` unset because the deployed frontend uses same-origin
@@ -234,6 +291,9 @@ separate Render Static Site:
   configured as deployment environment variables; never commit them.
 - JSON request bodies are limited to 100 KB.
 - Authentication attempts are rate-limited.
+- `LLM_API_KEY` lives only in the backend environment. Workspace assistant
+  requests are limited to 10 per user per minute, and the rate limiter is in
+  memory, so on serverless hosts each instance counts separately.
 - Baseline security response headers are enabled.
 - MongoDB readiness is exposed separately from process health.
 - Authentication currently uses browser local storage for the access token.
