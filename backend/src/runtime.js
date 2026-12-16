@@ -4,6 +4,7 @@ import {
   getDatabaseState
 } from "./database.js";
 import { Task } from "./task-model.js";
+import { Project } from "./project-model.js";
 import { User, Workspace, Membership, Invitation, Activity, Note, Comment } from "./collaboration-models.js";
 import { requireAuth, requireWorkspace } from "./auth.js";
 import { createAccountRouter, createCollaborationRouter } from "./account-routes.js";
@@ -38,7 +39,17 @@ async function createRuntimeApp() {
     },
     create: (input) => Task.create(input).then((task) => task.toObject()),
     update: (id, input, workspace) => Task.findOneAndUpdate({ _id: id, ...(workspace ? { workspace } : {}) }, input, { new: true, runValidators: true }).lean(),
-    remove: (id, workspace) => Task.findOneAndDelete({ _id: id, ...(workspace ? { workspace } : {}) })
+    remove: (id, workspace) => Task.findOneAndDelete({ _id: id, ...(workspace ? { workspace } : {}) }),
+    findProject: (id, workspace) => Project.findOne({ _id: id, workspace }).lean()
+  };
+  const projectRepository = {
+    list: (workspace) => Project.find({ workspace }).sort({ name: 1 }).lean(),
+    find: (id, workspace) => Project.findOne({ _id: id, workspace }).lean(),
+    create: (input) => Project.create(input).then((project) => project.toObject()),
+    update: (id, input, workspace) => Project.findOneAndUpdate({ _id: id, workspace }, input, { new: true, runValidators: true }).lean(),
+    remove: (id, workspace) => Project.findOneAndDelete({ _id: id, workspace }),
+    hasChildren: (id, workspace) => Project.exists({ parent: id, workspace }),
+    hasTasks: (id, workspace) => Task.exists({ workspace, $or: [{ project: id }, { subproject: id }] })
   };
 
   const authMiddleware = requireAuth({ User, Membership });
@@ -49,7 +60,7 @@ async function createRuntimeApp() {
     if (error) return next(error);
     return requireWorkspace(request, response, next);
   });
-  const app = createApp({ getDatabaseState, taskRepository, authMiddleware: scopedAuth });
+  const app = createApp({ getDatabaseState, taskRepository, projectRepository, authMiddleware: scopedAuth });
   app.use("/api/account", createAccountRouter({ User, Workspace, Membership, requireAuthMiddleware: authMiddleware }));
   app.use("/api/collaboration", createCollaborationRouter({
     Workspace, Membership, Invitation, Activity, Note, Comment, User, requireAuthMiddleware: scopedAuth, authOnlyMiddleware: authMiddleware, mailer

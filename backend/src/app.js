@@ -1,10 +1,11 @@
 import cors from "cors";
 import express from "express";
 import { createTaskRouter } from "./task-routes.js";
+import { createProjectRouter } from "./project-routes.js";
 import { getFocusItems } from "./momentum.js";
 import { createRateLimiter } from "./rate-limit.js";
 
-export function createApp({ getDatabaseState, taskRepository, authMiddleware }) {
+export function createApp({ getDatabaseState, taskRepository, projectRepository, authMiddleware }) {
   const app = express();
   const authRateLimit = createRateLimiter({
     windowMs: 60_000,
@@ -62,6 +63,11 @@ export function createApp({ getDatabaseState, taskRepository, authMiddleware }) 
         next(error);
       }
     });
+  }
+
+  if (projectRepository) {
+    if (authMiddleware) app.use("/api/projects", authMiddleware);
+    app.use("/api/projects", createProjectRouter({ repository: projectRepository }));
   }
 
   app.use((error, _request, response, _next) => {

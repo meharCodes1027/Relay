@@ -166,12 +166,10 @@ button:focus-visible {
 
 .app-shell--projects .breadcrumbs,
 .app-shell--projects .breadcrumbs strong,
-.app-shell--projects .icon-button,
 .app-shell--projects .menu-button {
   color: var(--color-text-secondary);
 }
 
-.app-shell--projects .icon-button:hover,
 .app-shell--projects .menu-button:hover {
   background: var(--color-surface-muted);
   color: var(--color-text-primary);
@@ -404,7 +402,6 @@ button:focus-visible {
   gap: 8px;
 }
 
-.icon-button,
 .menu-button {
   display: grid;
   width: 34px;
@@ -416,25 +413,9 @@ button:focus-visible {
   font-size: 22px;
 }
 
-.icon-button:hover,
 .menu-button:hover {
   background: var(--color-surface-muted);
   color: var(--color-text-primary);
-}
-
-.notification-button {
-  position: relative;
-}
-
-.notification-dot {
-  position: absolute;
-  top: 7px;
-  right: 7px;
-  width: 5px;
-  height: 5px;
-  border: 1px solid var(--color-paper);
-  border-radius: 50%;
-  background: var(--color-accent-warm);
 }
 
 .avatar-button {
@@ -513,6 +494,21 @@ h1 {
 .primary-button:hover {
   background: var(--color-sage-hover);
   transform: translateY(-1px);
+}
+
+.danger-button {
+  padding: 10px 14px;
+  border: 1px solid #d6aaa2;
+  border-radius: 7px;
+  background: #fff8f6;
+  color: #875335;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.danger-button:hover {
+  border-color: #b77363;
+  background: #f7e9e5;
 }
 
 .primary-button span {
@@ -750,6 +746,7 @@ h1 {
   margin: 6px 0 16px;
   font-family: Georgia, "Times New Roman", serif;
   font-size: 22px;
+  overflow-wrap: anywhere;
   font-weight: 400;
 }
 
@@ -887,6 +884,24 @@ h1 {
   border-color: var(--color-border);
   background: var(--color-surface);
   color: var(--color-text-primary);
+}
+
+.board-project-filters {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.board-project-filters select {
+  min-width: 140px;
+  padding: 9px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: 6px;
+  background: var(--color-surface);
+  color: var(--color-text-primary);
+  font: inherit;
+  font-size: 12px;
 }
 
 .content--board .task-count {
@@ -1071,6 +1086,17 @@ h1 {
   margin: 0 0 12px;
   font-size: 13px;
   font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.task-project-label {
+  display: block;
+  margin-bottom: 5px;
+  color: var(--color-sage);
+  font-size: 9px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
 }
 
 .priority {
@@ -1172,6 +1198,76 @@ h1 {
   width: min(560px, 100%);
   max-height: min(720px, calc(100vh - 40px));
   overflow: auto;
+}
+
+.task-detail-actions {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.project-manager {
+  width: min(640px, 100%);
+  max-height: min(760px, calc(100vh - 40px));
+  overflow: auto;
+}
+
+.project-create-form,
+.project-management-heading,
+.project-management-heading form,
+.subproject-create-form,
+.subproject-management-item,
+.subproject-management-item form {
+  display: flex;
+  align-items: end;
+  gap: 10px;
+}
+
+.project-create-form label,
+.project-management-heading form,
+.subproject-create-form label,
+.subproject-management-item form {
+  flex: 1;
+}
+
+.project-management-list {
+  display: grid;
+  gap: 12px;
+}
+
+.project-management-item {
+  display: grid;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--color-border);
+  border-radius: 8px;
+}
+
+.project-management-heading form,
+.subproject-management-item form {
+  align-items: end;
+}
+
+.subproject-management-item {
+  padding-left: 14px;
+}
+
+.empty-projects {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  margin-bottom: 18px;
+  padding: 16px;
+  border: 1px dashed var(--color-border-strong);
+  border-radius: 8px;
+}
+
+.empty-projects p {
+  margin: 0;
+  color: var(--color-text-secondary);
+  font-size: 13px;
 }
 
 .modal-kicker {
@@ -1279,6 +1375,21 @@ h1 {
 
   .task-modal {
     padding: 20px;
+  }
+
+  .project-create-form,
+  .project-management-heading,
+  .project-management-heading form,
+  .subproject-create-form,
+  .subproject-management-item,
+  .subproject-management-item form {
+    align-items: stretch;
+    flex-direction: column;
+  }
+
+  .empty-projects {
+    align-items: stretch;
+    flex-direction: column;
   }
 }
 
@@ -1861,10 +1972,6 @@ h1 {
 @media (max-width: 500px) {
   .content-heading .primary-button {
     margin-top: 24px;
-  }
-
-  .topbar-actions .icon-button:first-child {
-    display: none;
   }
 
   .empty-state {

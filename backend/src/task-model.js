@@ -3,7 +3,9 @@ import mongoose from "mongoose";
 const taskSchema = new mongoose.Schema(
   {
     workspace: { type: mongoose.Types.ObjectId, ref: "Workspace", required: false },
-    title: { type: String, required: true, trim: true, maxlength: 200 },
+    title: { type: String, required: true, trim: true, maxlength: 50 },
+    project: { type: mongoose.Types.ObjectId, ref: "Project", default: null },
+    subproject: { type: mongoose.Types.ObjectId, ref: "Project", default: null },
     description: { type: String, default: "", maxlength: 2000 },
     status: {
       type: String,
