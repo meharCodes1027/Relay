@@ -9,6 +9,8 @@ const priorities = new Set(["low", "medium", "high"]);
 // task to another workspace or tamper with server-managed fields.
 const editableFields = [
   "title",
+  "project",
+  "subproject",
   "description",
   "status",
   "priority",
@@ -31,8 +33,13 @@ function validateTaskInput(body, partial = false) {
   if (!partial || body.title !== undefined) {
     if (typeof body.title !== "string" || body.title.trim().length === 0) {
       errors.push("title is required");
-    } else if (body.title.trim().length > 200) {
-      errors.push("title must be at most 200 characters");
+    } else if (body.title.trim().length > 50) {
+      errors.push("title must be at most 50 characters");
+    }
+  }
+  for (const field of ["project", "subproject"]) {
+    if (body[field] !== undefined && body[field] !== null && !isObjectId(body[field])) {
+      errors.push(`${field} must be a valid project id`);
     }
   }
   if (body.status !== undefined && !statuses.has(body.status)) {
@@ -56,6 +63,30 @@ function validateTaskInput(body, partial = false) {
   }
   if (body.lastMeaningfulUpdate !== undefined && body.lastMeaningfulUpdate !== null && Number.isNaN(Date.parse(body.lastMeaningfulUpdate))) {
     errors.push("lastMeaningfulUpdate must be a valid date");
+  }
+  return errors;
+}
+
+async function validateProjectAssignment(body, workspace, repository) {
+  if (body.project === undefined && body.subproject === undefined) return [];
+
+  const errors = [];
+  if (body.subproject && !body.project) {
+    errors.push("subproject requires a project");
+    return errors;
+  }
+  if (body.project) {
+    const project = await repository.findProject(body.project, workspace);
+    if (!project || project.parent) {
+      errors.push("project must be a project in this workspace");
+      return errors;
+    }
+    if (body.subproject) {
+      const subproject = await repository.findProject(body.subproject, workspace);
+      if (!subproject || String(subproject.parent) !== String(project._id)) {
+        errors.push("subproject must belong to the selected project");
+      }
+    }
   }
   return errors;
 }
@@ -87,7 +118,10 @@ export function createTaskRouter({ repository }) {
 
   router.post("/", async (request, response, next) => {
     try {
-      const errors = validateTaskInput(request.body);
+      const errors = [
+        ...validateTaskInput(request.body),
+        ...await validateProjectAssignment(request.body, request.workspaceId, repository)
+      ];
       if (errors.length) {
         response.status(400).json({ error: "Invalid task", details: errors });
         return;
@@ -101,12 +135,17 @@ export function createTaskRouter({ repository }) {
 
   router.patch("/:id", async (request, response, next) => {
     try {
-      const errors = validateTaskInput(request.body, true);
+      const errors = [
+        ...validateTaskInput(request.body, true),
+        ...await validateProjectAssignment(request.body, request.workspaceId, repository)
+      ];
       if (errors.length) {
         response.status(400).json({ error: "Invalid task", details: errors });
         return;
       }
-      const task = await repository.update(request.params.id, pickEditableFields(request.body), request.workspaceId);
+      const input = pickEditableFields(request.body);
+      if (input.project !== undefined && input.subproject === undefined) input.subproject = null;
+      const task = await repository.update(request.params.id, input, request.workspaceId);
       if (!task) {
         response.status(404).json({ error: "Task not found" });
         return;

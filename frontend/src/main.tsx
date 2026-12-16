@@ -7,6 +7,8 @@ type Status = "todo" | "in_progress" | "blocked" | "done";
 type Task = {
   _id: string;
   title: string;
+  project?: string | null;
+  subproject?: string | null;
   description: string;
   status: Status;
   priority: "low" | "medium" | "high";
@@ -14,6 +16,7 @@ type Task = {
   blockedReason?: string;
   nextAction?: string;
 };
+type Project = { _id: string; name: string; parent?: string | null };
 type FocusItem = { task: Task; signals: { type: string; label: string; reason: string }[] };
 type AuthResponse = {
   token: string;
@@ -161,11 +164,21 @@ function App() {
   const [activeView, setActiveView] = useState<View>("Focus");
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [tasks, setTasks] = useState<Task[]>([]);
+  const [projects, setProjects] = useState<Project[]>([]);
   const [taskError, setTaskError] = useState("");
   const [search, setSearch] = useState("");
+  const [selectedProjectId, setSelectedProjectId] = useState("");
+  const [selectedSubprojectId, setSelectedSubprojectId] = useState("");
   const [showNewTask, setShowNewTask] = useState(false);
+  const [newTaskProjectId, setNewTaskProjectId] = useState("");
+  const [newTaskSubprojectId, setNewTaskSubprojectId] = useState("");
   const [selectedTask, setSelectedTask] = useState<Task | null>(null);
+  const [editProjectId, setEditProjectId] = useState("");
+  const [editSubprojectId, setEditSubprojectId] = useState("");
   const [taskSaving, setTaskSaving] = useState(false);
+  const [taskDeleting, setTaskDeleting] = useState(false);
+  const [showManageProjects, setShowManageProjects] = useState(false);
+  const [projectError, setProjectError] = useState("");
   const [focusItems, setFocusItems] = useState<FocusItem[]>([]);
   const [insights, setInsights] = useState<InsightReport | null>(null);
   const [activity, setActivity] = useState<Activity[]>([]);
@@ -181,6 +194,10 @@ function App() {
     () => ({ Authorization: `Bearer ${token}`, "x-workspace-id": workspaceId }),
     [token, workspaceId]
   );
+  const rootProjects = projects.filter((project) => !project.parent);
+  const selectedProjectSubprojects = projects.filter((project) => project.parent === selectedProjectId);
+  const newTaskSubprojects = projects.filter((project) => project.parent === newTaskProjectId);
+  const editSubprojects = projects.filter((project) => project.parent === editProjectId);
 
   useEffect(() => {
     if (!token) return;
@@ -212,6 +229,22 @@ function App() {
           setTaskError("Connect the API to load project tasks.");
         }
       });
+    apiFetch("/api/projects", { headers })
+      .then(async (response) => {
+        if (!response.ok) throw new Error("Unable to load projects");
+        return response.json();
+      })
+      .then((data: { projects: Project[] }) => {
+        setProjects(data.projects);
+        setSelectedProjectId((current) =>
+          current && current !== "__unassigned__" &&
+          !data.projects.some((project) => project._id === current && !project.parent)
+            ? ""
+            : current
+        );
+        setSelectedSubprojectId("");
+      })
+      .catch(() => setProjectError("Connect the API to load workspace projects."));
     apiFetch("/api/focus", { headers })
       .then(async (response) => {
         if (!response.ok) {
@@ -269,16 +302,17 @@ function App() {
   }, [token]);
 
   useEffect(() => {
-    if (!showNewTask && !selectedTask) return;
+    if (!showNewTask && !selectedTask && !showManageProjects) return;
     const closeOnEscape = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
         setShowNewTask(false);
         setSelectedTask(null);
+        setShowManageProjects(false);
       }
     };
     document.addEventListener("keydown", closeOnEscape);
     return () => document.removeEventListener("keydown", closeOnEscape);
-  }, [selectedTask, showNewTask]);
+  }, [selectedTask, showManageProjects, showNewTask]);
 
   async function authenticate(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
@@ -346,19 +380,51 @@ function App() {
   }
 
   const filteredTasks = useMemo(
-    () => tasks.filter((task) => task.title.toLowerCase().includes(search.toLowerCase())),
-    [search, tasks]
+    () => tasks.filter((task) => {
+      if (!task.title.toLowerCase().includes(search.toLowerCase())) return false;
+      if (selectedProjectId === "__unassigned__") return !task.project;
+      if (selectedProjectId && task.project !== selectedProjectId) return false;
+      if (selectedSubprojectId && task.subproject !== selectedSubprojectId) return false;
+      return true;
+    }),
+    [search, selectedProjectId, selectedSubprojectId, tasks]
   );
+
+  function getTaskProjectLabel(task: Task) {
+    const project = projects.find((item) => item._id === task.project);
+    if (!project) return "";
+    const subproject = projects.find((item) => item._id === task.subproject);
+    return subproject ? `${project.name} / ${subproject.name}` : project.name;
+  }
+
+  function openNewTask() {
+    const selectedRoot = rootProjects.find((project) => project._id === selectedProjectId);
+    const projectId = selectedRoot?._id ?? rootProjects[0]?._id ?? "";
+    setNewTaskProjectId(projectId);
+    setNewTaskSubprojectId(selectedRoot ? selectedSubprojectId : "");
+    setShowNewTask(true);
+  }
+
+  function openTaskDetails(task: Task) {
+    setSelectedTask(task);
+    setEditProjectId(task.project ?? "");
+    setEditSubprojectId(task.subproject ?? "");
+  }
 
   async function createTask(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = new FormData(event.currentTarget);
     const title = String(form.get("title") ?? "").trim();
-    if (!title) return;
+    if (!title || !newTaskProjectId) return;
     const response = await apiFetch("/api/tasks", {
       method: "POST",
       headers: { ...apiHeaders, "content-type": "application/json" },
-      body: JSON.stringify({ title, priority: form.get("priority") })
+      body: JSON.stringify({
+        title,
+        priority: form.get("priority"),
+        project: newTaskProjectId,
+        subproject: newTaskSubprojectId || null
+      })
     });
     if (!response.ok) {
       setTaskError("The task could not be created.");
@@ -396,6 +462,8 @@ function App() {
       headers: { ...apiHeaders, "content-type": "application/json" },
       body: JSON.stringify({
         title: String(form.get("title") ?? "").trim(),
+        project: editProjectId || null,
+        subproject: editSubprojectId || null,
         description: String(form.get("description") ?? ""),
         status: form.get("status"),
         priority: form.get("priority"),
@@ -413,6 +481,85 @@ function App() {
     setTasks((current) => current.map((item) => item._id === data.task._id ? data.task : item));
     setSelectedTask(null);
     setTaskSaving(false);
+  }
+
+  async function deleteTask() {
+    if (!selectedTask || !window.confirm(`Delete "${selectedTask.title}"? This cannot be undone.`)) return;
+    setTaskDeleting(true);
+    setTaskError("");
+    const response = await apiFetch(`/api/tasks/${selectedTask._id}`, {
+      method: "DELETE",
+      headers: apiHeaders
+    });
+    if (!response.ok) {
+      setTaskError("The task could not be deleted.");
+      setTaskDeleting(false);
+      return;
+    }
+    setTasks((current) => current.filter((task) => task._id !== selectedTask._id));
+    setFocusItems((current) => current.filter((item) => item.task._id !== selectedTask._id));
+    setSelectedTask(null);
+    setTaskDeleting(false);
+  }
+
+  async function createProject(event: FormEvent<HTMLFormElement>, parent: string | null = null) {
+    event.preventDefault();
+    setProjectError("");
+    const formElement = event.currentTarget;
+    const form = new FormData(formElement);
+    const response = await apiFetch("/api/projects", {
+      method: "POST",
+      headers: { ...apiHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ name: String(form.get("name") ?? "").trim(), parent })
+    });
+    const data = await response.json() as { project?: Project; error?: string };
+    if (!response.ok || !data.project) {
+      setProjectError(data.error ?? "The project could not be created.");
+      return;
+    }
+    setProjects((current) => [...current, data.project!].sort((a, b) => a.name.localeCompare(b.name)));
+    if (!parent) {
+      setSelectedProjectId(data.project._id);
+      setSelectedSubprojectId("");
+    }
+    formElement.reset();
+  }
+
+  async function renameProject(event: FormEvent<HTMLFormElement>, projectId: string) {
+    event.preventDefault();
+    setProjectError("");
+    const form = new FormData(event.currentTarget);
+    const response = await apiFetch(`/api/projects/${projectId}`, {
+      method: "PATCH",
+      headers: { ...apiHeaders, "content-type": "application/json" },
+      body: JSON.stringify({ name: String(form.get("name") ?? "").trim() })
+    });
+    const data = await response.json() as { project?: Project; error?: string };
+    if (!response.ok || !data.project) {
+      setProjectError(data.error ?? "The project could not be renamed.");
+      return;
+    }
+    setProjects((current) => current.map((project) => project._id === projectId ? data.project! : project));
+  }
+
+  async function deleteProject(project: Project) {
+    if (!window.confirm(`Delete "${project.name}"?`)) return;
+    setProjectError("");
+    const response = await apiFetch(`/api/projects/${project._id}`, {
+      method: "DELETE",
+      headers: apiHeaders
+    });
+    if (!response.ok) {
+      const data = await response.json() as { error?: string };
+      setProjectError(data.error ?? "The project could not be deleted.");
+      return;
+    }
+    setProjects((current) => current.filter((item) => item._id !== project._id));
+    if (selectedSubprojectId === project._id) setSelectedSubprojectId("");
+    if (selectedProjectId === project._id) {
+      setSelectedProjectId("");
+      setSelectedSubprojectId("");
+    }
   }
 
   function navigate(view: View) {
@@ -514,12 +661,6 @@ function App() {
         </nav>
 
         <div className="sidebar-footer">
-          <button className="nav-item">
-            <span className="nav-icon" aria-hidden="true">
-              ?
-            </span>
-            <span>Help &amp; shortcuts</span>
-          </button>
           <div className="user-profile">
             <span className="user-avatar">{(userName || "Relay").split(/\s+/).map((part) => part[0]).join("").slice(0, 2).toUpperCase()}</span>
             <span className="user-details">
@@ -546,12 +687,6 @@ function App() {
             <strong>{activeView}</strong>
           </div>
           <div className="topbar-actions">
-            <button className="icon-button" aria-label="Search">
-              ⌕
-            </button>
-            <button className="icon-button notification-button" aria-label="Notifications">
-              ♢<span className="notification-dot" />
-            </button>
             <button className="avatar-button" aria-label="Open profile">MC</button>
           </div>
         </header>
@@ -567,7 +702,7 @@ function App() {
                   : `${activeView} is ready for your team’s work.`}
               </p>
             </div>
-            <button className="primary-button" onClick={() => setShowNewTask(true)}>
+            <button className="primary-button" onClick={openNewTask} disabled={!rootProjects.length}>
               <span aria-hidden="true">+</span> New task
             </button>
           </div>
@@ -595,9 +730,49 @@ function App() {
                   onChange={(event) => setSearch(event.target.value)}
                   aria-label="Search tasks"
                 />
+                <div className="board-project-filters">
+                  <label className="sr-only" htmlFor="board-project">Project</label>
+                  <select
+                    id="board-project"
+                    value={selectedProjectId}
+                    onChange={(event) => {
+                      setSelectedProjectId(event.target.value);
+                      setSelectedSubprojectId("");
+                    }}
+                    aria-label="Filter by project"
+                  >
+                    <option value="">All projects</option>
+                    <option value="__unassigned__">Unassigned tasks</option>
+                    {rootProjects.map((project) => <option value={project._id} key={project._id}>{project.name}</option>)}
+                  </select>
+                  {selectedProjectId && selectedProjectId !== "__unassigned__" && selectedProjectSubprojects.length > 0 && (
+                    <>
+                      <label className="sr-only" htmlFor="board-subproject">Subproject</label>
+                      <select
+                        id="board-subproject"
+                        value={selectedSubprojectId}
+                        onChange={(event) => setSelectedSubprojectId(event.target.value)}
+                        aria-label="Filter by subproject"
+                      >
+                        <option value="">All subprojects</option>
+                        {selectedProjectSubprojects.map((project) => <option value={project._id} key={project._id}>{project.name}</option>)}
+                      </select>
+                    </>
+                  )}
+                  <button className="secondary-button" type="button" onClick={() => { setProjectError(""); setShowManageProjects(true); }}>
+                    Manage projects
+                  </button>
+                </div>
                 <span className="task-count">{filteredTasks.length} tasks</span>
               </div>
               {taskError && <p className="error-message">{taskError}</p>}
+              {projectError && <p className="error-message" role="alert">{projectError}</p>}
+              {rootProjects.length === 0 && (
+                <div className="empty-projects">
+                  <p>Create a project to start organizing your tasks.</p>
+                  <button className="primary-button" type="button" onClick={() => { setProjectError(""); setShowManageProjects(true); }}>Create project</button>
+                </div>
+              )}
               <div className="board">
                 {([
                   ["todo", "Not started"],
@@ -614,15 +789,16 @@ function App() {
                           key={task._id}
                           role="button"
                           tabIndex={0}
-                          onClick={() => setSelectedTask(task)}
+                          onClick={() => openTaskDetails(task)}
                           onKeyDown={(event) => {
                             if (event.key === "Enter" || event.key === " ") {
                               event.preventDefault();
-                              setSelectedTask(task);
+                              openTaskDetails(task);
                             }
                           }}
                           aria-label={`Edit ${task.title}`}
                         >
+                          {getTaskProjectLabel(task) && <span className="task-project-label">{getTaskProjectLabel(task)}</span>}
                           <h3>{task.title}</h3>
                           <span className={`priority priority--${task.priority}`}>{task.priority}</span>
                           <select value={task.status} onClick={(event) => event.stopPropagation()} onChange={(event) => updateTaskStatus(task, event.target.value as Status)} aria-label={`Update ${task.title} status`}>
@@ -634,7 +810,7 @@ function App() {
                         </article>
                       ))}
                     </div>
-                    <button className="board-add-button" type="button" onClick={() => setShowNewTask(true)}>
+                    <button className="board-add-button" type="button" onClick={openNewTask} disabled={!rootProjects.length}>
                       <span aria-hidden="true">+</span> Add task
                     </button>
                   </div>
@@ -650,11 +826,11 @@ function App() {
                 <div className="focus-list">
                   {focusItems.map(({ task, signals }) => (
                     <article className="focus-card" key={task._id}>
-                      <div className="focus-card-heading"><div><span className="focus-project">Northstar</span><h2>{task.title}</h2></div><span className={`priority priority--${task.priority}`}>{task.priority}</span></div>
+                      <div className="focus-card-heading"><div><span className="focus-project">{getTaskProjectLabel(task) || workspaceName}</span><h2>{task.title}</h2></div><span className={`priority priority--${task.priority}`}>{task.priority}</span></div>
                       <div className="signal-list">
                         {signals.map((signal) => <div className="signal" key={signal.type}><span className="signal-label">{signal.label}</span><span>{signal.reason}</span></div>)}
                       </div>
-                      <div className="focus-card-actions"><button className="secondary-button" onClick={() => setSelectedTask(task)}>Open task</button><button className="primary-button" onClick={() => updateTaskStatus(task, "done")}>Mark done</button></div>
+                      <div className="focus-card-actions"><button className="secondary-button" onClick={() => openTaskDetails(task)}>Open task</button><button className="primary-button" onClick={() => updateTaskStatus(task, "done")}>Mark done</button></div>
                     </article>
                   ))}
                 </div>
@@ -713,13 +889,59 @@ function App() {
           </form>
         </div>
       )}
+      {showManageProjects && (
+        <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="manage-projects-title" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowManageProjects(false); }}>
+          <div className="task-modal project-manager">
+            <div className="modal-heading"><h2 id="manage-projects-title">Manage projects</h2><button type="button" onClick={() => setShowManageProjects(false)} aria-label="Close project management">×</button></div>
+            <form className="project-create-form" onSubmit={(event) => createProject(event)}>
+              <label>New project<input name="name" required maxLength={120} placeholder="Project name" /></label>
+              <button className="primary-button" type="submit">Create project</button>
+            </form>
+            {projectError && <p className="error-message" role="alert">{projectError}</p>}
+            <div className="project-management-list">
+              {rootProjects.map((project) => (
+                <section className="project-management-item" key={project._id}>
+                  <div className="project-management-heading">
+                    <form onSubmit={(event) => renameProject(event, project._id)}>
+                      <label>Project<input name="name" defaultValue={project.name} required maxLength={120} /></label>
+                      <button className="secondary-button" type="submit">Save name</button>
+                    </form>
+                    <button className="secondary-button" type="button" onClick={() => deleteProject(project)}>Delete project</button>
+                  </div>
+                  <form className="subproject-create-form" onSubmit={(event) => createProject(event, project._id)}>
+                    <label>Add subproject<input name="name" required maxLength={120} placeholder={`New part of ${project.name}`} /></label>
+                    <button className="secondary-button" type="submit">Add</button>
+                  </form>
+                  {projects.filter((item) => item.parent === project._id).map((subproject) => (
+                    <div className="subproject-management-item" key={subproject._id}>
+                      <form onSubmit={(event) => renameProject(event, subproject._id)}>
+                        <label>Subproject<input name="name" defaultValue={subproject.name} required maxLength={120} /></label>
+                        <button className="secondary-button" type="submit">Save</button>
+                      </form>
+                      <button className="secondary-button" type="button" onClick={() => deleteProject(subproject)}>Delete</button>
+                    </div>
+                  ))}
+                </section>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
       {showNewTask && (
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="new-task-title" onMouseDown={(event) => { if (event.target === event.currentTarget) setShowNewTask(false); }}>
           <form className="task-modal" onSubmit={createTask}>
             <div className="modal-heading"><h2 id="new-task-title">New task</h2><button type="button" onClick={() => setShowNewTask(false)} aria-label="Close new task dialog">×</button></div>
-            <label>Task title<input name="title" autoFocus placeholder="What needs to move forward?" /></label>
+            <label>Task title<input name="title" autoFocus required maxLength={50} placeholder="What needs to move forward?" /></label>
+            <label>Project<select required value={newTaskProjectId} onChange={(event) => { setNewTaskProjectId(event.target.value); setNewTaskSubprojectId(""); }}>
+              <option value="">Select a project</option>
+              {rootProjects.map((project) => <option value={project._id} key={project._id}>{project.name}</option>)}
+            </select></label>
+            {newTaskSubprojects.length > 0 && <label>Subproject<select value={newTaskSubprojectId} onChange={(event) => setNewTaskSubprojectId(event.target.value)}>
+              <option value="">No subproject</option>
+              {newTaskSubprojects.map((project) => <option value={project._id} key={project._id}>{project.name}</option>)}
+            </select></label>}
             <label>Priority<select name="priority" defaultValue="medium"><option value="low">Low</option><option value="medium">Medium</option><option value="high">High</option></select></label>
-            <button className="primary-button" type="submit">Create task</button>
+            <button className="primary-button" type="submit" disabled={!newTaskProjectId}>Create task</button>
           </form>
         </div>
       )}
@@ -727,7 +949,15 @@ function App() {
         <div className="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="task-detail-title" onMouseDown={(event) => { if (event.target === event.currentTarget) setSelectedTask(null); }}>
           <form className="task-modal task-detail-modal" onSubmit={updateTaskDetails}>
             <div className="modal-heading"><div><p className="modal-kicker">Task details</p><h2 id="task-detail-title">Edit task</h2></div><button type="button" onClick={() => setSelectedTask(null)} aria-label="Close task details">×</button></div>
-            <label>Title<input name="title" defaultValue={selectedTask.title} required maxLength={200} /></label>
+            <label>Title<input name="title" defaultValue={selectedTask.title} required maxLength={50} /></label>
+            <label>Project<select value={editProjectId} onChange={(event) => { setEditProjectId(event.target.value); setEditSubprojectId(""); }}>
+              <option value="">Unassigned</option>
+              {rootProjects.map((project) => <option value={project._id} key={project._id}>{project.name}</option>)}
+            </select></label>
+            {editProjectId && editSubprojects.length > 0 && <label>Subproject<select value={editSubprojectId} onChange={(event) => setEditSubprojectId(event.target.value)}>
+              <option value="">No subproject</option>
+              {editSubprojects.map((project) => <option value={project._id} key={project._id}>{project.name}</option>)}
+            </select></label>}
             <label>Description<textarea name="description" defaultValue={selectedTask.description} maxLength={2000} rows={4} /></label>
             <div className="detail-form-grid">
               <label>Status<select name="status" defaultValue={selectedTask.status}><option value="todo">To do</option><option value="in_progress">In progress</option><option value="blocked">Blocked</option><option value="done">Done</option></select></label>
@@ -737,7 +967,10 @@ function App() {
             <label>Next action<input name="nextAction" defaultValue={selectedTask.nextAction ?? ""} maxLength={500} placeholder="What should happen next?" /></label>
             <label>Blocked reason<textarea name="blockedReason" defaultValue={selectedTask.blockedReason ?? ""} maxLength={500} rows={3} placeholder="What is holding this up?" /></label>
             {taskError && <p className="error-message" role="alert">{taskError}</p>}
-            <button className="primary-button" type="submit" disabled={taskSaving}>{taskSaving ? "Saving..." : "Save changes"}</button>
+            <div className="task-detail-actions">
+              <button className="danger-button" type="button" onClick={deleteTask} disabled={taskSaving || taskDeleting}>{taskDeleting ? "Deleting..." : "Delete task"}</button>
+              <button className="primary-button" type="submit" disabled={taskSaving || taskDeleting}>{taskSaving ? "Saving..." : "Save changes"}</button>
+            </div>
           </form>
         </div>
       )}
