@@ -129,6 +129,20 @@ test("createAssistant calls the chat completions endpoint with the key, model an
   assert.deepEqual(body.messages.slice(1), messages);
 });
 
+test("createAssistant defaults to an active Groq production model", async () => {
+  let model;
+  const assistant = createAssistant(
+    { LLM_API_KEY: FAKE_KEY },
+    async (_url, init) => {
+      model = JSON.parse(init.body).model;
+      return fakeResponse(200, { choices: [{ message: { content: "Ready." }, finish_reason: "stop" }] });
+    }
+  );
+
+  await assistant.reply({ messages, context });
+  assert.equal(model, "openai/gpt-oss-120b");
+});
+
 test("createAssistant returns cut-off answers with a note", async () => {
   const assistant = createAssistant({ LLM_API_KEY: FAKE_KEY }, async () =>
     fakeResponse(200, { choices: [{ message: { content: "Partial" }, finish_reason: "length" }] }));

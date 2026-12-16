@@ -11,7 +11,7 @@ export const MAX_FIELD_CHARS = 120;
 export const MAX_TASK_DATA_CHARS = 8_000;
 
 const DEFAULT_BASE_URL = "https://api.groq.com/openai/v1";
-const DEFAULT_MODEL = "llama-3.3-70b-versatile";
+const DEFAULT_MODEL = "openai/gpt-oss-120b";
 const REQUEST_TIMEOUT_MS = 20_000;
 const LENGTH_NOTE = "\n\n(This answer was cut short. Ask a narrower question for the rest.)";
 
