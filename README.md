@@ -104,7 +104,7 @@ MAIL_FROM=Relay <no-reply@example.com>
 APP_URL=http://localhost:5174
 LLM_API_KEY=
 LLM_BASE_URL=https://api.groq.com/openai/v1
-LLM_MODEL=llama-3.3-70b-versatile
+LLM_MODEL=openai/gpt-oss-120b
 ```
 
 | Variable | Purpose |
@@ -123,7 +123,7 @@ LLM_MODEL=llama-3.3-70b-versatile
 | `APP_URL` | Public frontend URL used in invitation links |
 | `LLM_API_KEY` | API key for the workspace assistant's LLM provider; leave empty to turn the assistant off |
 | `LLM_BASE_URL` | OpenAI-compatible API base URL (default `https://api.groq.com/openai/v1`) |
-| `LLM_MODEL` | Model name at that provider (default `llama-3.3-70b-versatile`) |
+| `LLM_MODEL` | Model name at that provider (default `openai/gpt-oss-120b`) |
 
 Start the application:
 
@@ -163,6 +163,10 @@ POST /api/account/signin
 ### Authenticated and workspace-scoped
 
 ```text
+GET    /api/projects
+POST   /api/projects
+PATCH  /api/projects/:id
+DELETE /api/projects/:id
 GET    /api/tasks
 POST   /api/tasks
 PATCH  /api/tasks/:id
@@ -179,6 +183,11 @@ GET    /api/collaboration/invitations/:token
 POST   /api/collaboration/invitations/:token/accept
 POST   /api/assistant/chat
 ```
+
+Projects can contain one level of subprojects. Tasks may be assigned to a
+project and an optional subproject; project and task assignments are scoped to
+the current workspace. A project cannot be deleted while it has subprojects or
+tasks, so delete its subprojects and reassign tasks first.
 
 `POST /api/collaboration/invitations` (owner or admin) takes `{ email, role, note? }`.
 `note` is an optional personal message of up to 500 characters. It appears with
@@ -215,16 +224,15 @@ The key stays on the server and is never sent to the browser.
 
 | Provider | `LLM_BASE_URL` | Example `LLM_MODEL` |
 | --- | --- | --- |
-| Groq (default) | `https://api.groq.com/openai/v1` | `llama-3.3-70b-versatile` |
+| Groq (default) | `https://api.groq.com/openai/v1` | `openai/gpt-oss-120b` |
 | OpenRouter | `https://openrouter.ai/api/v1` | `meta-llama/llama-3.3-70b-instruct:free` |
 | Google Gemini | `https://generativelanguage.googleapis.com/v1beta/openai` | `gemini-2.5-flash` |
 | Cerebras | `https://api.cerebras.ai/v1` | `llama-3.3-70b` |
 
-Model names change often; check each provider's model list. Other Groq
-production models at the time of writing: `openai/gpt-oss-20b`,
-`openai/gpt-oss-120b` and `llama-3.1-8b-instant`. The `gpt-oss` models are
-reasoning models, and their reasoning may use part of the 512-token reply
-budget.
+Model names change often; check each provider's model list and deprecation
+notices before deploying. Groq's current model catalog is at
+https://console.groq.com/docs/models. The `gpt-oss` models are reasoning
+models, and their reasoning may use part of the 512-token reply budget.
 
 **Free-tier caveat.** Groq's free plan allows roughly 30 requests/minute,
 1,000 requests/day and about 8K tokens/minute **per organization**, shared by
@@ -258,7 +266,7 @@ routes `/api/*` to the Express serverless function in `api/index.mjs`.
    APP_URL=https://your-project.vercel.app
    LLM_API_KEY=your LLM provider key (optional; enables the assistant)
    LLM_BASE_URL=https://api.groq.com/openai/v1
-   LLM_MODEL=llama-3.3-70b-versatile
+   LLM_MODEL=openai/gpt-oss-120b
    ```
 
 5. Leave `VITE_API_URL` unset because the deployed frontend uses same-origin
